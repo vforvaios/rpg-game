@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="el">
+  <head>
+    <meta charset="UTF-8" />
+    <title>2D RPG Canvas</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #111;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-touch-callout: none;
+      }
+
+      canvas {
+        display: block;
+        background: #222;
+        touch-action: none;
+      }
+
+      /* Start button for audio */
+      #startButton {
+        position: absolute;
+        top: 20px;
+        right: 20px;
+        z-index: 1000;
+        padding: 15px 25px;
+        background: linear-gradient(135deg, #4caf50, #45a049);
+        color: white;
+        border: none;
+        border-radius: 10px;
+        font-size: 18px;
+        font-weight: bold;
+        cursor: pointer;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+        transition: all 0.3s ease;
+      }
+
+      #startButton:hover {
+        transform: scale(1.05);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+      }
+
+      #startButton:active {
+        transform: scale(0.95);
+      }
+
+      /* Audio controls container */
+      #audioControls {
+        position: absolute;
+        top: 20px;
+        left: 20px;
+        z-index: 1000;
+        display: flex;
+        gap: 10px;
+        opacity: 0;
+        transition: opacity 0.5s ease;
+      }
+
+      #audioControls.visible {
+        opacity: 1;
+      }
+
+      .audioBtn {
+        padding: 10px 15px;
+        background: rgba(0, 0, 0, 0.7);
+        color: white;
+        border: 2px solid #4caf50;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 14px;
+        transition: all 0.2s;
+      }
+
+      .audioBtn:hover {
+        background: rgba(76, 175, 80, 0.3);
+      }
+
+      /* Instructions */
+      #instructions {
+        position: absolute;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        color: white;
+        background: rgba(0, 0, 0, 0.7);
+        padding: 10px 20px;
+        border-radius: 10px;
+        font-family: Arial, sans-serif;
+        font-size: 14px;
+        text-align: center;
+        max-width: 90%;
+        z-index: 1000;
+      }
+
+      #instructions .desktop {
+        display: block;
+      }
+
+      #instructions .mobile {
+        display: none;
+      }
+
+      @media (max-width: 768px) {
+        #instructions .desktop {
+          display: none;
+        }
+
+        #instructions .mobile {
+          display: block;
+        }
+
+        #startButton {
+          padding: 12px 20px;
+          font-size: 16px;
+        }
+
+        .audioBtn {
+          padding: 8px 12px;
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <canvas id="game"></canvas>
+    <button id="startButton">🎵 Start Audio</button>
+    <div id="audioControls">
+      <button class="audioBtn" id="musicToggle">🔊 Music</button>
+      <button class="audioBtn" id="soundToggle">🔊 Sounds</button>
+      <button class="audioBtn" id="volumeUp">🔊 +</button>
+      <button class="audioBtn" id="volumeDown">🔊 -</button>
+    </div>
+    <div id="instructions">
+      <div class="desktop">
+        Controls: WASD or Arrow Keys | Audio: Click Start Button
+      </div>
+      <div class="mobile">
+        Controls: Virtual Joystick | Audio: Click Start Button
+      </div>
+    </div>
+
+    <script>
+      /* ================== CANVAS ================== */
+      const canvas = document.getElementById("game");
+      const ctx = canvas.getContext("2d");
+      const startButton = document.getElementById("startButton");
+      const audioControls = document.getElementById("audioControls");
+      const musicToggle = document.getElementById("musicToggle");
+      const soundToggle = document.getElementById("soundToggle");
+      const volumeUp = document.getElementById("volumeUp");
+      const volumeDown = document.getElementById("volumeDown");
+
+      /* ================== AUDIO SYSTEM ================== */
+      const audio = {
+        bgMusic: null,
+        soundEffects: {},
+        volume: 0.6,
+        musicEnabled: true,
+        soundEnabled: true,
+
+        init: function () {
+          // Δημιουργία audio elements
+          this.bgMusic = new Audio();
+          this.bgMusic.loop = true;
+          this.bgMusic.volume = this.volume * 0.7;
+
+          // Θα χρησιμοποιήσουμε placeholder ήχους από online sources
+          // Μπορείς να αλλάξεις τα links με δικά σου αρχεία
+          this.bgMusic.src =
+            "https://assets.mixkit.co/music/preview/mixkit-game-show-suspense-waiting-667.mp3";
+
+          // Placeholder για ήχους
+          this.soundEffects = {
+            step: new Audio(
+              "https://assets.mixkit.co/sfx/preview/mixkit-footsteps-on-tall-grass-499.mp3"
+            ),
+            coin: new Audio(
+              "https://assets.mixkit.co/sfx/preview/mixkit-winning-chimes-2015.mp3"
+            ),
+          };
+
+          // Προ-φόρτωση
+          this.bgMusic.load();
+          Object.values(this.soundEffects).forEach((sound) => sound.load());
+        },
+
+        startMusic: function () {
+          if (this.musicEnabled && this.bgMusic) {
+            this.bgMusic.currentTime = 0;
+            this.bgMusic.play().catch((e) => {
+              console.log("Audio play prevented:", e);
+            });
+          }
+        },
+
+        pauseMusic: function () {
+          if (this.bgMusic) {
+            this.bgMusic.pause();
+          }
+        },
+
+        playSound: function (soundName) {
+          if (this.soundEnabled && this.soundEffects[soundName]) {
+            const sound = this.soundEffects[soundName].cloneNode();
+            sound.volume = this.volume;
+            sound.play().catch((e) => console.log("Sound error:", e));
+          }
+        },
+
+        setVolume: function (newVolume) {
+          this.volume = Math.max(0, Math.min(1, newVolume));
+          if (this.bgMusic) this.bgMusic.volume = this.volume * 0.7;
+        },
+
+        toggleMusic: function () {
+          this.musicEnabled = !this.musicEnabled;
+          if (this.musicEnabled) {
+            this.startMusic();
+            musicToggle.textContent = "🔊 Music";
+          } else {
+            this.pauseMusic();
+            musicToggle.textContent = "🔇 Music";
+          }
+        },
+
+        toggleSounds: function () {
+          this.soundEnabled = !this.soundEnabled;
+          soundToggle.textContent = this.soundEnabled
+            ? "🔊 Sounds"
+            : "🔇 Sounds";
+        },
+      };
+
+      /* ================== MAP CONFIG ================== */
+      const MAP_COLS = 20;
+      const MAP_ROWS = 15;
+
+      /* ================== MAP DATA ================== */
+      const map = [
+        [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+        [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1],
+        [1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0, 1],
+        [1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],
+        [1, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1],
+        [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1],
+        [1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1],
+        [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+        [1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1],
+        [1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],
+        [1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1],
+        [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+        [1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1],
+        [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+        [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+      ];
+
+      /* ================== COINS ================== */
+      const coins = [
+        { x: 3.5, y: 2.5, collected: false },
+        { x: 5.5, y: 4.5, collected: false },
+        { x: 8.5, y: 6.5, collected: false },
+        { x: 12.5, y: 10.5, collected: false },
+        { x: 15.5, y: 7.5, collected: false },
+      ];
+
+      /* ================== PLAYER ================== */
+      const player = {
+        x: 1.5,
+        y: 1.5,
+        w: 0.8,
+        h: 0.8,
+        speed: 4,
+        lastStep: 0,
+        stepInterval: 0.3, // seconds between step sounds
+      };
+
+      /* ================== VIRTUAL JOYSTICK ================== */
+      const joystick = {
+        baseRadius: 60,
+        handleRadius: 30,
+        baseX: 100,
+        baseY: 0,
+        handleX: 0,
+        handleY: 0,
+        active: false,
+        touchId: null,
+        maxDistance: 50,
+        visible: true,
+      };
+
+      /* ================== INPUT ================== */
+      const keys = {};
+
+      // Keyboard events
+      window.addEventListener("keydown", (e) => {
+        keys[e.key] = true;
+        keys[e.key.toLowerCase()] = true;
+      });
+
+      window.addEventListener("keyup", (e) => {
+        keys[e.key] = false;
+        keys[e.key.toLowerCase()] = false;
+      });
+
+      /* ================== TOUCH CONTROLS ================== */
+      function initTouchControls() {
+        joystick.baseY = canvas.height - 100;
+        joystick.handleX = joystick.baseX;
+        joystick.handleY = joystick.baseY;
+
+        document.body.addEventListener("touchstart", handleTouchStart, {
+          passive: false,
+        });
+        document.body.addEventListener("touchmove", handleTouchMove, {
+          passive: false,
+        });
+        document.body.addEventListener("touchend", handleTouchEnd, {
+          passive: false,
+        });
+        document.body.addEventListener("touchcancel", handleTouchEnd, {
+          passive: false,
+        });
+
+        document.body.addEventListener("mousedown", handleMouseDown);
+        document.body.addEventListener("mousemove", handleMouseMove);
+        document.body.addEventListener("mouseup", handleMouseUp);
+      }
+
+      function handleTouchStart(e) {
+        e.preventDefault();
+        if (!joystick.visible) return;
+
+        const rect = canvas.getBoundingClientRect();
+        for (const touch of e.changedTouches) {
+          const x = touch.clientX;
+          const y = touch.clientY;
+
+          if (x < rect.left + 200 && y > rect.top + canvas.height - 200) {
+            joystick.active = true;
+            joystick.touchId = touch.identifier;
+            updateJoystickPosition(x, y);
+            break;
+          }
+        }
+      }
+
+      function handleTouchMove(e) {
+        e.preventDefault();
+        if (!joystick.active) return;
+
+        const rect = canvas.getBoundingClientRect();
+        for (const touch of e.changedTouches) {
+          if (touch.identifier === joystick.touchId) {
+            const x = touch.clientX;
+            const y = touch.clientY;
+            updateJoystickPosition(x, y);
+            break;
+          }
+        }
+      }
+
+      function handleTouchEnd(e) {
+        e.preventDefault();
+        for (const touch of e.changedTouches) {
+          if (touch.identifier === joystick.touchId) {
+            resetJoystick();
+            break;
+          }
+        }
+      }
+
+      function handleMouseDown(e) {
+        if (!joystick.visible) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX;
+        const y = e.clientY;
+
+        if (x < rect.left + 200 && y > rect.top + canvas.height - 200) {
+          joystick.active = true;
+          updateJoystickPosition(x, y);
+        }
+      }
+
+      function handleMouseMove(e) {
+        if (!joystick.active) return;
+        updateJoystickPosition(e.clientX, e.clientY);
+      }
+
+      function handleMouseUp() {
+        if (joystick.active) {
+          resetJoystick();
+        }
+      }
+
+      function updateJoystickPosition(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+
+        const dx = x - joystick.baseX;
+        const dy = y - joystick.baseY;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        if (distance > joystick.maxDistance) {
+          const angle = Math.atan2(dy, dx);
+          joystick.handleX =
+            joystick.baseX + Math.cos(angle) * joystick.maxDistance;
+          joystick.handleY =
+            joystick.baseY + Math.sin(angle) * joystick.maxDistance;
+        } else {
+          joystick.handleX = x;
+          joystick.handleY = y;
+        }
+      }
+
+      function resetJoystick() {
+        joystick.active = false;
+        joystick.touchId = null;
+        joystick.handleX = joystick.baseX;
+        joystick.handleY = joystick.baseY;
+      }
+
+      /* ================== HELPERS ================== */
+      function getTileSize() {
+        return canvas.width / MAP_COLS;
+      }
+
+      function isWall(tx, ty) {
+        const col = Math.floor(tx);
+        const row = Math.floor(ty);
+
+        if (row < 0 || row >= MAP_ROWS || col < 0 || col >= MAP_COLS)
+          return true;
+
+        return map[row][col] === 1;
+      }
+
+      /* ================== MOVEMENT & COLLISION ================== */
+      let lastTime = 0;
+      let lastCoinSound = 0;
+
+      function updateMovement(dt) {
+        let nx = player.x;
+        let ny = player.y;
+        const move = player.speed * dt;
+
+        // Keyboard controls
+        if (keys["ArrowUp"] || keys["w"] || keys["W"]) ny -= move;
+        if (keys["ArrowDown"] || keys["s"] || keys["S"]) ny += move;
+        if (keys["ArrowLeft"] || keys["a"] || keys["A"]) nx -= move;
+        if (keys["ArrowRight"] || keys["d"] || keys["D"]) nx += move;
+
+        // Joystick controls
+        if (joystick.active && joystick.visible) {
+          const dx = joystick.handleX - joystick.baseX;
+          const dy = joystick.handleY - joystick.baseY;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+
+          if (distance > 10) {
+            const angle = Math.atan2(dy, dx);
+            const speedFactor = Math.min(distance / joystick.maxDistance, 1);
+
+            nx += Math.cos(angle) * move * speedFactor;
+            ny += Math.sin(angle) * move * speedFactor;
+          }
+        }
+
+        // Play step sound
+        player.lastStep += dt;
+        if (
+          (keys["ArrowUp"] ||
+            keys["ArrowDown"] ||
+            keys["ArrowLeft"] ||
+            keys["ArrowRight"] ||
+            keys["w"] ||
+            keys["a"] ||
+            keys["s"] ||
+            keys["d"] ||
+            joystick.active) &&
+          player.lastStep >= player.stepInterval
+        ) {
+          audio.playSound("step");
+          player.lastStep = 0;
+        }
+
+        // X collision
+        if (
+          !isWall(nx, player.y) &&
+          !isWall(nx + player.w, player.y) &&
+          !isWall(nx, player.y + player.h) &&
+          !isWall(nx + player.w, player.y + player.h)
+        ) {
+          player.x = nx;
+        }
+
+        // Y collision
+        if (
+          !isWall(player.x, ny) &&
+          !isWall(player.x + player.w, ny) &&
+          !isWall(player.x, ny + player.h) &&
+          !isWall(player.x + player.w, ny + player.h)
+        ) {
+          player.y = ny;
+        }
+
+        // Check coin collision
+        checkCoinCollision();
+      }
+
+      function checkCoinCollision() {
+        const playerCenterX = player.x + player.w / 2;
+        const playerCenterY = player.y + player.h / 2;
+
+        for (const coin of coins) {
+          if (!coin.collected) {
+            const dx = playerCenterX - coin.x;
+            const dy = playerCenterY - coin.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+
+            if (distance < 0.8) {
+              coin.collected = true;
+              audio.playSound("coin");
+            }
+          }
+        }
+      }
+
+      /* ================== DRAW FUNCTIONS ================== */
+      function drawMap() {
+        const tileSize = getTileSize();
+
+        for (let r = 0; r < MAP_ROWS; r++) {
+          for (let c = 0; c < MAP_COLS; c++) {
+            ctx.fillStyle = map[r][c] === 1 ? "#555" : "#2a7";
+            ctx.fillRect(c * tileSize, r * tileSize, tileSize, tileSize);
+          }
+        }
+      }
+
+      function drawPlayer() {
+        const tileSize = getTileSize();
+
+        // Μόνο ο παίκτης χωρίς glow
+        ctx.fillStyle = "#ff0";
+        ctx.fillRect(
+          player.x * tileSize,
+          player.y * tileSize,
+          player.w * tileSize,
+          player.h * tileSize
+        );
+      }
+
+      function drawLight() {
+        const tileSize = getTileSize();
+        const playerPx = {
+          x: (player.x + player.w / 2) * tileSize,
+          y: (player.y + player.h / 2) * tileSize,
+        };
+        const radius = 3.5 * tileSize;
+
+        const tempCanvas = document.createElement("canvas");
+        tempCanvas.width = canvas.width;
+        tempCanvas.height = canvas.height;
+        const tempCtx = tempCanvas.getContext("2d");
+
+        const tileSizeTemp = getTileSize();
+        tempCtx.fillStyle = "#2a7";
+        tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+
+        for (let r = 0; r < MAP_ROWS; r++) {
+          for (let c = 0; c < MAP_COLS; c++) {
+            if (map[r][c] === 1) {
+              tempCtx.fillStyle = "#555";
+              tempCtx.fillRect(
+                c * tileSizeTemp,
+                r * tileSizeTemp,
+                tileSizeTemp,
+                tileSizeTemp
+              );
+            }
+          }
+        }
+
+        tempCtx.globalCompositeOperation = "destination-in";
+        const gradient = tempCtx.createRadialGradient(
+          playerPx.x,
+          playerPx.y,
+          0,
+          playerPx.x,
+          playerPx.y,
+          radius
+        );
+
+        gradient.addColorStop(0, "rgba(255, 255, 255, 1)");
+        gradient.addColorStop(0.6, "rgba(255, 255, 255, 0.7)");
+        gradient.addColorStop(1, "rgba(255, 255, 255, 0)");
+
+        tempCtx.fillStyle = gradient;
+        tempCtx.beginPath();
+        tempCtx.arc(playerPx.x, playerPx.y, radius, 0, Math.PI * 2);
+        tempCtx.fill();
+
+        ctx.fillStyle = "rgba(0, 0, 0, 0.95)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.drawImage(tempCanvas, 0, 0);
+      }
+
+      function drawJoystick() {
+        if (!joystick.visible) return;
+
+        // Joystick base
+        ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+        ctx.beginPath();
+        ctx.arc(
+          joystick.baseX,
+          joystick.baseY,
+          joystick.baseRadius,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+
+        // Joystick handle
+        ctx.fillStyle = joystick.active
+          ? "rgba(100, 100, 255, 0.8)"
+          : "rgba(255, 255, 255, 0.5)";
+        ctx.beginPath();
+        ctx.arc(
+          joystick.handleX,
+          joystick.handleY,
+          joystick.handleRadius,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+
+        // Handle border
+        ctx.strokeStyle = joystick.active ? "#fff" : "#888";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(
+          joystick.handleX,
+          joystick.handleY,
+          joystick.handleRadius,
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+
+        // Center dot
+        ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
+        ctx.beginPath();
+        ctx.arc(joystick.baseX, joystick.baseY, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      /* ================== GAME LOOP ================== */
+      function gameLoop(time) {
+        const dt = (time - lastTime) / 1000;
+        lastTime = time;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        updateMovement(dt);
+        drawMap();
+        drawLight();
+        drawPlayer();
+        drawJoystick();
+
+        requestAnimationFrame(gameLoop);
+      }
+
+      /* ================== RESIZE ================== */
+      function resizeCanvas() {
+        const maxWidth = window.innerWidth;
+        const maxHeight = window.innerHeight;
+        const targetRatio = MAP_ROWS / MAP_COLS;
+
+        let width = maxWidth;
+        let height = width * targetRatio;
+
+        if (height > maxHeight) {
+          height = maxHeight;
+          width = height / targetRatio;
+        }
+
+        if (width > maxWidth) {
+          width = maxWidth;
+          height = width * targetRatio;
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+
+        canvas.style.margin = "auto";
+        canvas.style.display = "block";
+
+        joystick.baseY = canvas.height - 100;
+        joystick.handleX = joystick.baseX;
+        joystick.handleY = joystick.baseY;
+
+        joystick.visible = window.innerWidth <= 768;
+      }
+
+      /* ================== INITIALIZATION ================== */
+      window.addEventListener("resize", resizeCanvas);
+      window.addEventListener("load", () => {
+        // Initialize audio
+        audio.init();
+
+        // Start button event
+        startButton.addEventListener("click", () => {
+          audio.startMusic();
+          startButton.style.display = "none";
+          audioControls.classList.add("visible");
+        });
+
+        // Audio controls events
+        musicToggle.addEventListener("click", () => audio.toggleMusic());
+        soundToggle.addEventListener("click", () => audio.toggleSounds());
+        volumeUp.addEventListener("click", () =>
+          audio.setVolume(audio.volume + 0.1)
+        );
+        volumeDown.addEventListener("click", () =>
+          audio.setVolume(audio.volume - 0.1)
+        );
+
+        // Initialize game
+        resizeCanvas();
+        initTouchControls();
+        requestAnimationFrame(gameLoop);
+      });
+
+      // Prevent context menu
+      document.body.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        return false;
+      });
+    </script>
+  </body>
+</html>
